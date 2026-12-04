@@ -22,6 +22,7 @@
 :cascadelake: 2nd Generation Intel Xeon Scalable Processor (Cascade Lake)
 :sapphirerapids: 4th Generation Intel Xeon Scalable Processor (Sapphire Rapids)
 :emeraldrapids: 5th Generation Intel Xeon Scalable Processor (Emerald Rapids)
+:graniterapids: 6th Generation Intel Xeon Scalable Processor (Granite Rapids)
 :launchPadNotes: https://launchpad.support.sap.com/#/notes/
 
 
@@ -36,7 +37,7 @@
 [[_sec_introduction]]
 == Introduction
 
-This best practice document describes how {sles4sap} {slesProdVersion} with KVM should be configured to run SAP HANA for its use in productive environments.
+This best practice document describes how {sles4sap} {slesProdVersion} with KVM should be configured to run SAP HANA for production use.
 The setup of the SAP HANA system or other components like HA clusters are beyond the scope of this document.
 
 The following sections describe how to set up and configure the three KVM components required to run SAP HANA on KVM:
@@ -55,10 +56,10 @@ Virtual Machine (VM):: The emulation of a computer.
 Hypervisor:: The software running directly on the physical server to create and run VMs.
 Guest OS:: The operating system running inside the VM. 
 This is the OS running SAP HANA and therefore the one that should be checked for SAP HANA support as per {launchPadNotes}2235581[SAP Note 2235581 "SAP HANA: Supported Operating Systems"] and the https://www.sap.com/dmc/exp/2014-09-02-hana-hardware/enEN/["`SAP HANA Hardware Directory`"].
-Paravirtualization:: Allows direct communication between the hypervisor and the VM guest resulting in a lower overhead and better performance.
-libvirt:: A management interface for KVM.
-qemu:: The virtual machine emulator, also seen as process on the hypervisor running the VM.
-SI units:: Some commands and configurations use the decimal prefix (for example GB), while other use the binary prefix (for example GiB). In this document we use the binary prefix where possible.
+Paravirtualization:: Guest drivers cooperate with the hypervisor through virtio devices instead of emulating hardware, which results in lower overhead and better performance.
+libvirt:: A toolkit and API for managing virtualization hosts, including KVM.
+QEMU:: The virtual machine emulator, also seen as a process on the hypervisor running the VM.
+SI units:: Some commands and configurations use the decimal prefix (for example GB), while others use the binary prefix (for example GiB). This document uses the binary prefix where possible.
 
 For a general overview of the technical components of the KVM architecture, refer to section https://documentation.suse.com/sles/15-SP7/html/SLES-all/cha-kvm-intro.html["Introduction to KVM Virtualization"] of the Virtualization Guide.
 
@@ -76,14 +77,12 @@ Scale-Out:: For an SAP HANA Scale-Out deployment, distributed over multiple VMs 
 [[_sec_supported_scenarios_prerequisites]]
 == Supported scenarios and prerequisites
 
-Follow the *{DocumentName} - {sles4sap} {slesProdVersion}*
-        document at hand. It describes the steps necessary
-        to create a supported SAP HANA on KVM configuration. 
-        The use of {sles4sap} is recommended in this scenario. However, it is also valid to use {sles} as both hypervisor and VM guest operating system.  
+This guide describes the steps necessary to create a supported SAP HANA on KVM configuration.
+The use of {sles4sap} is recommended in this scenario.
 
 Inquiries about scenarios not listed here should be directed to mailto:saphana@suse.com[saphana@suse.com].
 
-Keep in mind that the XML examples in this guide will deal with a single-VM scenario.
+Most XML examples in this guide describe a single-VM scenario. A multi-VM example is provided in <<_sec_example_guest_vm_xml_4ssprmulti>>.
 
 [[_sec_supported_scenarios]]
 === Supported scenarios
@@ -165,6 +164,23 @@ _Guest:_ Any supported guest OSfootnote:anysupportedos[]
 _Size:_ One VM per socket (max. 2 VMs per host)
 |
 no
+
+|
+{graniterapids}
+|
+_Hypervisor:_ {sles4sapAbbr} 15 SP7 
+
+_Guest:_ Any supported guest OSfootnote:anysupportedos[]
+
+_Size:_ max. 2 socketsfootnote:max2sockets[], 8 TiB RAM
+|
+_Hypervisor:_ {sles4sapAbbr} 15 SP7 
+
+_Guest:_ Any supported guest OSfootnote:anysupportedos[]
+
+_Size:_ One VM per NUMA node (max. 2 VMs per socket, max. 4 VMs per host)
+|
+no
 |===
 
 Check the following SAP Notes for the latest details of supported SAP HANA on KVM scenarios:
@@ -183,7 +199,7 @@ When sizing for a virtualized SAP HANA system, some additional factors need to b
 [[_sec_resources_hypervisor]]
 ==== Resources for the hypervisor
 
-Reserve a minimum of about 8% of the hosts's main memory for the hypervisor.
+Reserve a minimum of about 8% of the host's main memory for the hypervisor (see also <<_sec_memory_sizing>>).
 
 The hypervisor will consume CPU capacity, approximately 5% to 10% of the SAPS capacity, depending on the workload characteristics:
 
@@ -222,7 +238,7 @@ The certification of the SAP HANA Appliance hardware to be used for KVM prescrib
 The relevant memory-to-core ratio required to size a VM can be easily calculated as follows:
 
 * Go to the https://www.sap.com/dmc/exp/2014-09-02-hana-hardware/enEN/#/solutions["SAP HANA Certified Hardware Directory"].
-* Select the required SAP HANA Appliance and Appliance Type (for example CPU Architecture "Intel Saphire Rapids SP" for Appliance Type "Scale-up: BWoH").
+* Select the required SAP HANA Appliance and Appliance Type (for example CPU Architecture "Intel Sapphire Rapids SP" for Appliance Type "Scale-up: BWoH").
 * Look for the largest certified RAM size for the number of CPU Sockets on the server (for example 4 TiB/4096 GiB on 2-Socket).
 * Look up the number of cores per CPU of this CPU Architecture used in SAP HANA Appliances. The CPU model numbers are shown in the details view of a selected SAP HANA Appliance after clicking the 'Read more' button. To get the amount of cores of a specific CPU model, you can query the product databases of the respective manufacturers (for example https://ark.intel.com["Intel"]) 
 * Using the above values calculates the total number of cores on the certified appliance by multiplying the number of sockets by the number of cores (for example 2x56=112).
@@ -248,6 +264,8 @@ The relevant memory-to-core ratio required to size a VM can be easily calculated
 | {sapphirerapids} | OLAP | 8 TiB / 8192 GiB | 4 | 60 | 34.13 GiB/core
 | {emeraldrapids} | OLTP | 4 TiB / 4096 GiB | 2 | 64 | 32 GiB/core
 | {emeraldrapids} | OLAP | 4 TiB / 4096 GiB | 2 | 64 | 32 GiB/core
+| {graniterapids} | OLTP | 8 TiB / 8192 GiB | 2 | 86 | 47.63 GiB/core
+| {graniterapids} | OLAP | 8 TiB / 8192 GiB | 2 | 86 | 47.63 GiB/core
 |===
 
 From your memory requirement, calculate the RAM size the VM needs to be compliant with the appropriate memory-to-core ratio defined by SAP.
@@ -260,17 +278,17 @@ From your memory requirement, calculate the RAM size the VM needs to be complian
 ====
 * From an S/4HANA sizing you get a memory requirement for SAP HANA of 2000 GiB. 
 * Your CPUs have 28 cores per socket. The memory per socket is `28 cores * 54.86 GiB/core = 1536 GiB`.   
-* Divide your memory requirement `2000 GiB / 1536 GiB = 1.2987` and round this result up to 2. Then multiply `2 * 1536 GiB = 3072 GiB`.
+* Divide your memory requirement `2000 GiB / 1536 GiB = 1.3021` and round this result up to 2. Then multiply `2 * 1536 GiB = 3072 GiB`.
 * 3072 GiB is now the memory size to use in the VM configuration as described in <<_sec_memory_backing>>.
 * On a machine with four sockets and a total of 6 TiB of memory, this VM would span over two sockets. This would leave two sockets for another VM running SAP HANA with a similar workload or different VMs running other workloads.
 ====
 
 
 ===== Following the SAP HANA TDI "Phase 5" rules
-** SAP HANA TDI "Phase 5" rules allow customers to deviate from the above described SAP HANA memory-to-core sizing ratios in certain scenarios. 
+* SAP HANA TDI "Phase 5" rules allow customers to deviate from the above described SAP HANA memory-to-core sizing ratios in certain scenarios. 
 However, the KVM implementation must still adhere to the *SUSE Best Practices for SAP HANA on KVM* document at hand. 
 Find details on SAP HANA TDI Phase 5 in the blog article https://blogs.sap.com/2017/09/20/tdi-phase-5-new-opportunities-for-cost-optimization-of-sap-hana-hardware/["TDI Phase 5: New Opportunities for Cost Optimization of SAP HANA Hardware"] from SAP.
-** Since SAP HANA TDI Phase 5 rules use SAPS-based sizing, SUSE recommends applying the same overhead as measured with SAP HANA on KVM for the respective KVM version/CPU architecture. SAPS values for servers can be requested from the respective hardware vendor.
+* Since SAP HANA TDI Phase 5 rules use SAPS-based sizing, SUSE recommends applying the same overhead as measured with SAP HANA on KVM for the respective KVM version/CPU architecture. SAPS values for servers can be requested from the respective hardware vendor.
 
 
 The following SAP HANA sizing documentation should also be useful: 
@@ -283,28 +301,12 @@ The following SAP HANA sizing documentation should also be useful:
 [[_sec_kvm_hypervisor_version]]
 === Configuring the KVM hypervisor version
 
-The hypervisor must be configured according to the "SUSE Best Practices for SAP
-          HANA on KVM ({sles4sap} {slesProdVersion})" guide at hand. In addition, it must fulfill the following minimal requirements:
+The hypervisor must fulfill the following minimal requirements:
 
 * {sles4sap} {slesProdVersion} ("Unlimited Virtual Machines" subscription)
-** kernel (Only major version 6.4, minimum package version 6.4.0-150700.53.31)
-** libvirt (Only major version 11.0, minimum package version 11.0.0-150700.4.13.1)
-** qemu (Only major version 9.2, minimum package version 9.2.4-150700.3.17.1)
-
-// (Hypervisor) root@kvmclx2:~ # uname -a
-// Linux kvmclx2 5.14.21-150400.24.46-default #1 SMP PREEMPT_DYNAMIC Thu Feb 9 08:38:18 UTC 2023 (2d95137) x86_64 x86_64 x86_64 GNU/Linux
-//
-// (Hypervisor) root@kvmclx2:~ # zypper info libvirt
-// (...)
-// Information for package libvirt:
-// (...)
-// Status         : out-of-date (version 8.0.0-150400.7.3.1 installed)
-//
-// (Hypervisor) root@kvmclx2:~ # zypper info qemu
-// (...)
-// Information for package qemu:
-// (...)
-// Status         : out-of-date (version 6.2.0-150400.37.11.1 installed)
+** kernel: version 6.4 only, minimum package version 6.4.0-150700.53.31
+** libvirt: version 11.0 only, minimum package version 11.0.0-150700.4.13.1
+** qemu: version 9.2 only, minimum package version 9.2.4-150700.3.17.1
 
 
 [[_sec_hypervisor_hardware]]
@@ -317,9 +319,9 @@ Use SAP HANA certified servers and storage as per SAP HANA Hardware Directory at
 
 The guest VM must
 
-* be a {sles} supported VM guest as per Section 7.4 "Supported guest operating systems" of the https://documentation.suse.com/sles/15-SP7/html/SLES-all/book-virtualization.html[SUSE Virtualization Guide].
+* be a {sles} supported VM guest as per the section "Supported guest operating systems" of the https://documentation.suse.com/sles/15-SP7/html/SLES-all/book-virtualization.html[SUSE Virtualization Guide].
 * comply with KVM limits as per https://documentation.suse.com/sles/15-SP7/single-html/SLES-virtualization/#virt-hypervisors-limits["SUSE Linux Enterprise Server 15 SP7 Hypervisor Limits"].
-* fulfill the SAP HANA Hardware and Cloud Measurement Tools (HCMT) storage KPI's as per {launchpadnotes}2493172[SAP Note 2493172 "SAP HANA Hardware and Cloud Measurement Tools"]. 
+* fulfill the SAP HANA Hardware and Cloud Measurement Tools (HCMT) storage KPIs as per {launchPadNotes}2493172[SAP Note 2493172 - "SAP HANA Hardware and Cloud Measurement Tools"]. 
   Refer to <<_sec_storage>> for storage configuration details.
 * be configured according to the *SUSE Best Practices for SAP HANA on KVM* ({sles4sap} {slesProdVersion}) document at hand.
 
@@ -332,7 +334,7 @@ The following sections describe how to set up and configure the hypervisor for a
 [[_sec_kvm_hypervisor_installation]]
 === Installing the KVM hypervisor 
 
-For details, refer to section 6 https://documentation.suse.com/sles/15-SP7/single-html/SLES-virtualization/#cha-vt-installation[Installation of Virtualization Components] of the SUSE Virtualization Guide.
+For details, refer to the chapter https://documentation.suse.com/sles/15-SP7/single-html/SLES-virtualization/#cha-vt-installation[Installation of Virtualization Components] of the SUSE Virtualization Guide.
 
 This guide assumes that there is a bare installation of {sles4sap} available on the system. For installation instructions on {sles4sap}, refer to the https://documentation.suse.com/sles/15-SP7/html/SLES-all/article-installation.html["SUSE Linux Enterprise Server 15 SP7 Installation Quick Start Guide"]
 
@@ -347,19 +349,19 @@ In addition, it is also useful to install the `lstopo` tool which is part of the
 [[_sec_configure_networking_on_hypervisor]]
 === Configuring networking on the hypervisor
 
-To achieve maximum performance in a low latency environment (like it is needed for SAP HANA) it is always best to reduce overhead as much as possible. The best way to do that in a virtualized environment is by using SR-IOV on capable network cards to give the VM direct access to a physical NIC on the server. The difference between this and using bridged networking for the VM running SAP HANA has been shown negligible. Both is supported. You may choose whatever fits your needs best.
+SAP HANA requires a low-latency environment, so overhead must be kept as low as possible. In a virtualized environment, the best way to achieve this is using SR-IOV on capable network cards, which gives the VM direct access to a virtual function of a physical NIC on the server. The performance difference between SR-IOV and bridged networking for the VM running SAP HANA has been shown to be negligible. Both options are supported. Choose the one that best fits your needs.
 
 [[_sec_configure_networking_on_hypervisor_bridged]]
 ==== Using bridged networking
 
-Detailed information about how to set up bridged networking in {sles4sap} can be found in section 23 of the https://documentation.suse.com/sles/15-SP7/html/SLES-all/cha-network.html["SUSE Linux Enterprise Server 15 SP7 Administration Guide"].
+Detailed information about how to set up bridged networking in {sles4sap} can be found in the networking chapter of the https://documentation.suse.com/sles/15-SP7/html/SLES-all/cha-network.html["SUSE Linux Enterprise Server 15 SP7 Administration Guide"].
 Setting up the bridged networking for the VM is handled in <<_sec_network>>.
 
 [[_sec_configure_networking_on_hypervisor_sriov]]
 ==== Using virtual functions
-To achieve maximum performance for productive SAP HANA workloads, one of the host networking devices can be assigned directly to the KVM guest VM.
+With SR-IOV, a virtual function of one of the host network devices is assigned directly to the KVM guest VM.
 A Network Interface Card (NIC) including support for the technology that goes under the name of Single Root I/O Virtualization (SR-IOV) is required.
-This guarantees that the overhead is avoided in which we would have incurred if using IO Virtualization.
+This avoids the overhead of I/O virtualization.
 
 To check whether such technology is available, assuming that `17:00.0` is the address of the NIC on the PCI bus (as visible in the output of the `lspci` tool), the following command can be issued:
 
@@ -428,30 +430,17 @@ Or, assuming that the designated NIC corresponds to the symbolic name of `eth10`
 echo 4 > /sys/class/net/eth10/device/sriov_numvfs
 ----
 
-This procedure is temporary until the next reboot. To make it reboot persistent it can be automated and needs to run at boot time. To do so create the following `systemd` unit file [path]_/etc/systemd/system/after.local_:
+This procedure is temporary until the next reboot. To make it persistent, the command must run at boot time. {sles} provides the `after-local.service` unit, which executes the script [path]_/etc/init.d/after.local_ at boot time.
+
+Create the script [path]_/etc/init.d/after.local_ and make it executable:
 
 ----
-[Unit]
-Description=/etc/init.d/after.local Compatibility
-After=libvirtd.service
-Requires=libvirtd.service
-[Service]
-Type=oneshot
-ExecStart=/etc/init.d/after.local
-RemainAfterExit=true
-
-[Install]
-WantedBy=multi-user.target
-----
-
-After that, create the script [path]_/etc/init.d/after.local_:
-
-----
-#! /bin/sh
-#
-# Copyright (c) 2010 SuSE LINUX Products GmbH, Germany.  All rights reserved.
-# ...
+#!/bin/sh
 echo 4 > /sys/class/net/eth10/device/sriov_numvfs
+----
+
+----
+chmod +x /etc/init.d/after.local
 ----
 
 [[_sec_storage_hypervisor]]
@@ -463,17 +452,17 @@ In all cases, the SAP HANA storage configuration recommendations from the respec
 
 There are three supported storage options to use for the SAP HANA database inside a VM and on top of a {sles4sap} hypervisor: Fibre Channel (FC) storage, Network Attached Storage (NAS) and local storage.
 
-==== Network attached Storage
+==== Network attached storage
 The SAP HANA storage is attached via the NFSv4 protocol. 
 In this case, nothing needs to be configured on the hypervisor. 
-However, make sure that the VM has access to one or more dedicated 10 Gbit Ethernet interfaces for the network traffic to the network-attached storage.
+However, make sure that the VM has access to one or more dedicated 10 Gbit/s Ethernet interfaces for the network traffic to the network-attached storage.
 
 ==== Fibre Channel storage
 
 .No multipath for attached FC controllers on hypervisor level
 [NOTE]
 ====
-If you plan to dedicate one or more FC controllers to your virtual machine(s), make sure that they are not configured in multipath on hypervisor level. Either blacklist them or deactivate multipath entirely (if possible).
+If you plan to dedicate one or more FC controllers to your virtual machine(s), make sure that they are not configured for multipathing on the hypervisor. Either exclude them from the multipath configuration or deactivate multipath entirely (if possible).
 ====
 
 As described in <<_sec_configure_networking_on_hypervisor>>, to reach the adequate level of performance, the storage drives for actual SAP HANA data are attached to the guest VM via directly assigning the SAN HBA controller to it.
@@ -495,7 +484,7 @@ The HBAs that are assigned to the guest VM must not be in use on the host.
 The remaining storage configuration details are available in <<_sec_storage>>. This includes also information about how to add the disks and the HBA controllers to the guest VM configuration file, 
 and what to do with them from inside the guest VM itself. 
 
-==== Local Storage
+==== Local storage
 
 Local storage configurations should be in line with current guidelines by the respective hardware vendors and their recommendations regarding SAP HANA.
 
@@ -518,7 +507,7 @@ To apply some less specific, but nevertheless effective, tuning to the host, the
 
 When installed (the package name is `tuned`), one of the preconfigured profiles can be selected, or a custom one created.
 Specifically, the `virtual-host` profile should be chosen.
-Do not use the `sap-hana profile` on the hypervisor.
+Do not use the `sap-hana` profile on the hypervisor.
 This can be achieved with the following commands:
 
 ----
@@ -550,6 +539,7 @@ Current active profile: virtual-host
 
 Set the CPU frequency governor to *performance* to avoid latency issues because of ramping the CPU frequency up and down in response to changes in the system's load.
 The selected `tuned` profile should have done this already. You can verify it with the following command:
+
 ----
 cpupower -c all  frequency-info
 ----
@@ -563,12 +553,12 @@ cpupower -c all info
 ----
 
 Modern processors also attempt to save power when they are idle, by switching to a lower power state.
-Unfortunately, this incurs latency when switching in and out of these states.
+However, switching in and out of these states incurs latency.
 
 To avoid that, and to achieve better and more consistent performance, the CPUs should not be allowed to switch those power saving modes (known as *C-states*). This means it should stay in normal operation mode all the time.
 Therefore, we recommend to only use the state *C0*.
 
-This can be enforced by adding the following parameters to the kernel boot command line: `intel_idle.max_cstate=0`.
+This can be enforced by adding the following parameters to the kernel boot command line: `intel_idle.max_cstate=0 processor.max_cstate=0`.
 
 To double-check that only the desired C-states are available, use the following command:
 
@@ -594,25 +584,25 @@ systemctl disable irqbalance.service
 [[_sec_no_ksm]]
 ==== Kernel Samepage Merging (ksm)
 
-Kernel Samepage Merging (KSM, https://www.kernel.org/doc/html/latest/admin-guide/mm/ksm.html ) should be disabled.
+Kernel Samepage Merging (KSM, https://www.kernel.org/doc/html/latest/admin-guide/mm/ksm.html[kernel documentation]) should be disabled.
 The following command makes sure that it is turned off and that any sharing and de-duplication activity that may have happened is reverted in case it was enabled:
 
 ----
 echo 2 >  /sys/kernel/mm/ksm/run
 ----
 
+This setting is not persistent across reboots. Apply it at every boot, for example in [path]_/etc/init.d/after.local_.
+
 [[_sec_customize_the_linux_kernel_boot_options]]
 ==== Customizing the Linux kernel boot options
 
 To edit the boot options for the Linux kernel, perform the following steps:
 
-. Edit [path]_/etc/default/grub_ and add the following boot options to the line *GRUB_CMDLINE_LINUX_DEFAULT* (a detailed explanation of these options will follow). Be aware that the line below most likely cannot be simply copied and pasted as the 'hugepages=' parameter needs to be calculated for your system.
+. Edit [path]_/etc/default/grub_ and add the following boot options to the line *GRUB_CMDLINE_LINUX_DEFAULT* (a detailed explanation of these options will follow). Be aware that the line below most likely cannot be simply copied and pasted as the `hugepages=` parameter needs to be calculated for your system.
 +
 
-// intremap=no_x2apic_optout intel_idle.max_cstate=0 processor.max_cstate=0 intel_iommu=on iommu=pt transparent_hugepage=never default_hugepagesz=1GB hugepagesz=1GB hugepages=<number of hugepages> numa_balancing=disable kvm_intel.ple_gap=0 kvm_intel.ple_window=0 mitigations=auto kvm.nx_huge_pages=off security=apparmor mmio_stale_data=off tsx=off
-
 ----
-intremap=no_x2apic_optout intel_idle.max_cstate=0 processor.max_cstate=0 intel_iommu=on iommu=pt transparent_hugepage=never default_hugepagesz=1GB hugepagesz=1GB hugepages=<number of hugepages> numa_balancing=disable kvm_intel.ple_gap=0 kvm_intel.ple_window=0 mitigations=auto kvm.nx_huge_pages=off security=apparmor
+intremap=no_x2apic_optout intel_idle.max_cstate=0 processor.max_cstate=0 intel_iommu=on iommu=pt transparent_hugepage=never default_hugepagesz=1G hugepagesz=1G hugepages=<number of hugepages> numa_balancing=disable kvm_intel.ple_gap=0 kvm_intel.ple_window=0 mitigations=auto kvm.nx_huge_pages=off security=apparmor
 ----
 
 
@@ -632,16 +622,26 @@ reboot
 
 [[_sec_technical_explanation_of_the_above_described_configuration_settings]]
 ==== Technical explanation of the configuration settings
-// 
-// *Hardware vulnerabilities mitigations*
-// ----
-// mitigations=auto kvm.nx_huge_pages=off tsx=off
-// ----
-// Recently, a class of side channel attacks exploiting the branch prediction and the speculative execution capabilities of modern CPUs appeared.
-// On an affected CPU, these problems cannot be fixed, but their effect and their actual exploitability can be mitigated in software.
-// However, this sometimes has a non-negligible impact on the performance.
-// 
-// To achieve the best possible security, the software mitigations for these vulnerabilities are being enabled (`mitigations=auto`) with the exceptions of those that deal with "Machine Check Error Avoidance on Page Size Change" (CVE-2018-12207, also known as "iTLB Multiht") and "TSX asynchronous abort" (CVE-2019-11135).
+
+*Hardware vulnerability mitigations*
+----
+mitigations=auto kvm.nx_huge_pages=off
+----
+A class of side-channel attacks exploits the branch prediction and speculative execution capabilities of modern CPUs. On affected CPUs these problems cannot be fixed, but their exploitability can be mitigated in software, which sometimes has a non-negligible performance impact. `mitigations=auto` enables the software mitigations that the kernel considers appropriate for the CPU. `kvm.nx_huge_pages=off` disables the mitigation for "Machine Check Error on Page Size Change" (iTLB Multihit, CVE-2018-12207) because of its performance impact (see <<_sec_performance_considerations>>). Evaluate this setting against the security requirements of your environment.
+
+*Transactional Synchronization Extensions (TSX)*
+----
+tsx=off
+----
+Intel Transactional Synchronization Extensions (TSX) is a CPU feature for hardware-assisted transactional memory. On affected CPUs, TSX is the basis of the TSX Asynchronous Abort (TAA) vulnerability (CVE-2019-11135). With `tsx=off`, the kernel disables TSX. The CPU is then not exposed to TAA, and the corresponding software mitigation, which has a performance impact (see <<_sec_performance_considerations>>), is not required.
+Applications can no longer use TSX once it is disabled.
+This setting is optional and is not part of the kernel command line shown above. Evaluate it against the security and performance requirements of your environment.
+
+*Security module*
+----
+security=apparmor
+----
+Selects AppArmor as the Linux security module, which is the default on {sle}.
 
 *Automatic NUMA balancing*
 ----
@@ -665,9 +665,9 @@ Disabling it will avoid `khugepaged` interfering with the virtual machine while 
 
 *Processor C-states*
 ----
-intel_idle.max_cstate=0
+intel_idle.max_cstate=0 processor.max_cstate=0
 ----
-Optimal performance is achieved by limiting the processor to states *C0* (normal running state). Any other state includes the possibility for the operating system to put certain CPU cores in a lower-powered idle state and the 'wake-up' time can impact performance inside the virtual machine.
+Optimal performance is achieved by limiting the processor to states *C0* (normal running state). Any other state includes the possibility for the operating system to put certain CPU cores in a lower-powered idle state and the wake-up time can impact performance inside the virtual machine. The parameters `intel_idle.max_cstate=0` and `processor.max_cstate=0` limit the C-states of the `intel_idle` driver and of the generic ACPI idle driver, respectively.
 
 *Huge pages*
 ----
@@ -684,7 +684,7 @@ It is also important to ensure the order of the huge page options. Specifically 
 .Calculating value
 [NOTE]
 ====
-Calculate the value for `<number of hugepages>` by taking the number GiB`'s of RAM minus approximately 8% for the hypervisor OS.
+Calculate the value for `<number of hugepages>` by taking the amount of RAM in GiB minus approximately 8% for the hypervisor OS.
 For example, 6 TiB RAM (6144 GiB) minus 8% are approximately 5650 huge pages.
 ====
 
@@ -699,7 +699,13 @@ On top of that, `iommu=pt` makes sure that you set up the devices for the best p
 ----
  intremap=no_x2apic_optout
 ----
-Interrupt remapping allows the kernel to overwrite the interrupt remapping tables created by the BIOS or UEFI Firmware. This ensures that certain interrupts from peripheral devices are routed to a certain CPU. With the 'no_x2apic_optout' you make sure that this feature is always enabled.
+Interrupt remapping allows the kernel to overwrite the interrupt remapping tables created by the BIOS or UEFI Firmware. This ensures that certain interrupts from peripheral devices are routed to a certain CPU. With `no_x2apic_optout` you make sure that this feature is always enabled.
+
+*Timer tick skew (guest only)*
+----
+skew_tick=1
+----
+Staggers the periodic timer tick of the individual CPUs instead of firing it on all CPUs at the same time. This reduces lock contention in the kernel on systems with many CPUs.
 
 // *Processor MMIO Stale Data Vulnerabilities*
 // ----
@@ -713,14 +719,14 @@ Interrupt remapping allows the kernel to overwrite the interrupt remapping table
 
 [NOTE]
 ====
-This section describes the creation of a single VM on a single system. For the configuration of multiple VM's, 
-most of the values regarding CPU count and/or memory amount need to be 
+This section describes the creation of a single VM on a single system. For the configuration of multiple VMs,
+most of the values regarding CPU count and/or memory amount need to be
 
-* divided by the total socket count of the system 
-* and multiplied by the desired socket count of the single VM. 
+* divided by the total number of NUMA nodes of the system
+* and multiplied by the number of NUMA nodes assigned to the single VM (see <<_sec_vcpu_and_vnuma_topology>>).
 
-Pay attention to the memory assignment. 
-Try to assign memory that is located on the socket you are using for the VM.
+Pay attention to the memory assignment.
+Try to assign memory that is located on the NUMA nodes you are using for the VM.
 ====
 
 This section describes the modifications required to the `libvirt` XML definition of the guest VM.
@@ -733,16 +739,18 @@ virsh edit <Guest VM name>
 [[_sec_create_an_initial_guest_vm_xml]]
 === Creating an initial guest VM XML
 
-Refer to section 10 "Guest Installation" of the https://documentation.suse.com/sles/15-SP7/html/SLES-all/cha-kvm-inst.html[SUSE Virtualization Guide].
+Refer to the chapter "Guest Installation" of the https://documentation.suse.com/sles/15-SP7/html/SLES-all/cha-kvm-inst.html[SUSE Virtualization Guide].
 
 [[_sec_global_vcpu_configuration]]
 === Configuring global vCPU
 
-The virtual CPU configuration of the VM guest should reflect the host CPU configuration as close as possible.
-There cannot be any overcommitting of memory or CPU resources.
+The virtual CPU configuration of the VM guest should reflect the host CPU configuration as closely as possible.
+Do not overcommit memory or CPU resources.
 
-Set the CPU model to `host-passthrough`, and disable any `check`.
+Set the CPU mode to `host-passthrough` and the `check` attribute to `none`.
 In addition, the `rdtscp`, `invtsc` and `x2apic` features are required.
+
+Optionally, add `<cache mode='passthrough'/>` to the `cpu` element to expose the host CPU cache topology (such as the L3 cache) to the guest. See <<_sec_useful_commands_inside_the_vm_guest>> for how to verify this.
 
 [[_sec_memory_backing]]
 === Backing memory
@@ -753,13 +761,12 @@ This guarantees optimal performance for the guest VM.
 It is necessary that each NUMA cell of the guest VM have a whole number of huge pages assigned to them (that is, no fractions of huge pages).
 All the NUMA cells should also have the same number of huge pages assigned to them (that is, the guest VM memory configuration must be balanced).
 
-Therefore, the number of huge pages needs to be dividable by the number of NUMA cells.
+Therefore, the number of huge pages needs to be divisible by the number of NUMA cells.
 
-For example, 
+For example,
 
-* if the host has 4294967296 KiB (that is, 4 TiB) of memory on two NUMA cells, 
-* and you want to leave 91.75% of it to the hypervisor (see <<_sec_memory_sizing>>),
-* and there are 4 NUMA cells, 
+* if the host has 4294967296 KiB (that is, 4 TiB) of memory on two NUMA cells,
+* and you want to assign 91.75% of it to the VM (that is, leave about 8% to the hypervisor, see <<_sec_memory_sizing>>),
 
 each NUMA cell will have the following number of huge pages:
 
@@ -772,7 +779,7 @@ This means that, in total, there needs to be the following number of huge pages:
 Such number must be passed to the host kernel command line parameter on boot (that is `hugepages=3758`, see <<_sec_technical_explanation_of_the_above_described_configuration_settings>>).
 
 The guest VM configuration file must specify both the total memory the VM will use and that the memory must come from 1 GiB huge pages. 
-This means that the total available memory is the total of all configured 1GiB sized huge pages on the host (in KiB).
+This means that the total available memory is the total of all configured 1 GiB huge pages on the host (in KiB).
 
 You must also ensure that the `memory` and the `currentMemory` element have the same value. This is to disable memory ballooning, which, if enabled, would cause unacceptable latency:
 
@@ -801,24 +808,47 @@ The memory unit can be set to GiB to simplify memory calculations.
 === Mapping vCPU and vNUMA topology and pinning
 
 It is important to map the host topology into the guest VM, as described below.
-This allows HANA to spread its own workload threads across many virtual CPUs and NUMA nodes.
+This allows SAP HANA to spread its own workload threads across many virtual CPUs (vCPUs) and NUMA nodes in the same way it would on the physical server.
 
-For example, for a 2-socket system, with 56 cores per socket and hyperthreading enabled, the virtual CPU configuration for a single VM will also have 2 sockets, 56 cores, 2 threads. In a multi-VM scenario it is also imperative that the hosts NUMA topology is mapped to the VMs. Two VMs on a 4-socket systems would both reflect the NUMA topology of two of the hosts NUMA nodes/sockets. Four VMs on a 4-socket system would reflect the NUMA topology of a single NUMA node/socket.
+Use the NUMA topology of the host as the template for the guest. The output of `numactl --hardware` (or `lscpu`) on the hypervisor shows the NUMA nodes, the CPUs and the amount of memory that belong to each node, and the distances between the nodes. For each host NUMA node that is assigned to the VM, create exactly one NUMA cell in the guest VM with the same number of cores, the same number of threads per core, and the same amount of memory.
+
+The following examples show how the host topology translates into the guest VM configuration:
+
+.Examples for mapping the host topology to the VM
+[cols="3,2,3,3", options="header"]
+|===
+| Host | VM | NUMA cells in the VM | `topology` of the VM
+| 2 sockets, 56 cores per socket, 2 threads per core, 2 NUMA nodes | 1 VM using the whole host | 2 cells, 112 vCPUs and 50% of the VM memory each | `sockets='2'` `cores='56'` `threads='2'`
+| 4 sockets, 28 cores per socket, 2 threads per core, 4 NUMA nodes | 1 VM using the whole host | 4 cells, 56 vCPUs and 25% of the VM memory each | `sockets='4'` `cores='28'` `threads='2'`
+| 4 sockets, 28 cores per socket, 2 threads per core, 4 NUMA nodes | 2 VMs, each using 2 sockets | 2 cells per VM, 112 vCPUs and 50% of the VM memory each | `sockets='2'` `cores='28'` `threads='2'`
+| 4 sockets, 28 cores per socket, 2 threads per core, 4 NUMA nodes | 4 VMs, each using 1 socket | 1 cell per VM, 56 vCPUs and 100% of the VM memory | `sockets='1'` `cores='28'` `threads='2'`
+|===
+
+*NUMA nodes are not always identical to sockets*
+
+On some systems a NUMA node does not correspond to a physical socket. A common example is Sub-NUMA Clustering (SNC), which can be enabled in the BIOS or UEFI of {graniterapids} based systems and some other Intel Xeon platforms. With SNC2, each socket is split into two NUMA nodes. Every node then has only half of the cores, half of the memory and its own memory controllers of the socket. The distances reported by `numactl --hardware` differ accordingly: the two nodes of the same socket are closer to each other than to the nodes of the other socket.
+
+For a 2-socket system with 86 cores per socket and 2 threads per core, this means:
+
+* *SNC disabled:* 2 NUMA nodes with 172 CPUs each (86 cores × 2 threads).
+* *SNC2 enabled:* 4 NUMA nodes with 86 CPUs each (43 cores × 2 threads).
+
+Always base the guest configuration on the NUMA nodes shown on the hypervisor, not on the number of sockets. For a VM that uses the whole SNC2 system, define 4 NUMA cells with 86 vCPUs and 25% of the VM memory each, even though the `topology` element still describes 2 sockets with 86 cores and 2 threads. A VM that uses one socket of the same system gets 2 NUMA cells. Accordingly, `numatune` must contain one `memnode` entry per cell (`cellid` 0 to 3 in the full-size example), each bound to the host NUMA node it represents. The number of 1 GiB huge pages must also be divisible by the number of NUMA nodes (see <<_sec_memory_backing>>). Changing the SNC setting changes the NUMA topology of the host. Adjust the huge page allocation and the guest VM configuration accordingly afterwards.
 
 Always make sure that, in the guest VM configuration file:
 
 * the `cpu` `mode` attribute is set to `host-passthrough`.
 * the `cpu` `topology` attribute describes the vCPU NUMA topology of the guest, as discussed above.
 * the attributes of the `numa` elements describe which vCPU number ranges belong to which NUMA cell. Care should be taken since these number ranges are not the same as on the host. Additionally:
-** the `cell` elements describe how much RAM should be distributed per NUMA node. In this 4-node example, enter 25% (or 1/4) of the entire guest VM memory.
+** the `cell` elements describe how much RAM should be distributed per NUMA node. In the first (4-node) example below, enter 25% (or 1/4) of the entire guest VM memory.
 Also refer to <<_sec_memory_backing>> and <<_sec_memory_sizing>> of the document at hand for further details.
-** each NUMA cell of the guest VM has 56 vCPUs.
+** the number of vCPUs of each NUMA cell is the number of cores of the corresponding host NUMA node multiplied by the number of threads per core (for example 56 vCPUs for 28 cores with 2 threads).
 ** the distances between the cells are identical to those of the physical hardware (as per the output of  the command `numactl --hardware`).
 
-The examples below show configuration snippets for full size single-VM layouts 
+The examples below show configuration snippets for full size single-VM layouts
 
-* on a 4-node system containing {cascadelake} CPU's (first example) 
-* and on a 2-node system containing {sapphirerapids} CPU's (second example).
+* on a 4-node system containing {cascadelake} CPUs (first example)
+* and on a 2-node system containing {sapphirerapids} CPUs (second example).
 
 ----
 <domain type='kvm'>
@@ -874,6 +904,7 @@ The examples below show configuration snippets for full size single-VM layouts
     <topology sockets='2' dies='1' cores='56' threads='2'/>
     <cache mode='passthrough'/>
     <feature policy='require' name='rdtscp'/>
+    <feature policy='require' name='invtsc'/>
     <feature policy='require' name='x2apic'/>
     <numa>
       <cell id='0' cpus='0-111' memory='1938817024' unit='KiB'>
@@ -898,27 +929,27 @@ It is also necessary to pin virtual CPUs to physical CPUs. This limits the overh
 Similarly, the memory for each NUMA cell of the guest VM must be allocated only on the corresponding host NUMA node.
 
 Note that KVM/QEMU uses a static hyperthread sibling CPU APIC ID assignment for virtual CPUs, irrespective of the actual physical CPU APIC ID values on the host.
-For example, assuming that the first hyperthread sibling pair is CPU 0 and CPU 112 on the host, you will need to pin that sibling pair to vCPU 0 and vCPU 1.
+For example, assuming that the first hyperthread sibling pair is CPU 0 and CPU 112 on the host, the first two vCPUs (vCPU 0 and vCPU 1) represent one sibling pair in the guest.
 
-We recommend to pin sibling pairs of vCPUs to the (corresponding) sibling pairs of host CPUs.
-For example, vCPU 0 should be pinned to pCPU 0 and 112, and the same applies to vCPU 1.
+We recommend pinning both vCPUs of a sibling pair to the corresponding sibling pair of host CPUs.
+For example, vCPU 0 and vCPU 1 should both be pinned to the host CPUs 0 and 112.
 As long as both vCPUs always run on the same physical core, the host scheduler can execute them on either thread—for example, if one thread is free while the other is handling host or hypervisor tasks.
 
 Using the above information, the CPU and memory pinning section of the guest VM XML can be created.
-Below find a practical example based on the hypothetical example above.
+The following examples show the CPU and memory pinning for the topologies described above.
 
 Make sure to take note of the following configuration components:
 
 * The `vcpu placement` element lists the total number of vCPUs in the guest.
 * The `cputune` element contains the attributes describing the mappings of vCPUs to physical CPUs.
-* The `numatune` element contains the attributes to describe the distribution of RAM across the virtual NUMA nodes (CPU sockets).
+* The `numatune` element contains the attributes to describe the distribution of RAM across the virtual NUMA nodes (NUMA cells).
 ** The `mode` attribute should be set to `strict`.
-** The appropriate number of nodes should be entered in the `nodeset` and `memnode` attributes. In the first example, there are 4 sockets, therefore the values are `nodeset=0-3` and `cellid` 0 to 3.
+** The appropriate number of nodes should be entered in the `nodeset` and `memnode` attributes. In the first example, there are 4 NUMA nodes, therefore the values are `nodeset=0-3` and `cellid` 0 to 3.
 
-The examples below show configuration snippets for full size single-VM layouts 
+The examples below show configuration snippets for full size single-VM layouts
 
-* on a 4-node system containing {cascadelake} CPU's (first example) 
-* and on a 2-node system containing {sapphirerapids} CPU's (second example).
+* on a 4-node system containing {cascadelake} CPUs (first example)
+* and on a 2-node system containing {sapphirerapids} CPUs (second example).
 
 ----
 <domain type='kvm'>
@@ -954,6 +985,9 @@ The examples below show configuration snippets for full size single-VM layouts
   <!-- ... -->
 </domain>
 ----
+
+Example for the 2-node system:
+
 ----
 <domain type='kvm'>
   <vcpu placement='static'>224</vcpu>
@@ -979,6 +1013,7 @@ The examples below show configuration snippets for full size single-VM layouts
     <vcpupin vcpu='223' cpuset='111,223'/>
   </cputune>
   <numatune>
+    <memory mode='strict' nodeset='0-1'/>
     <memnode cellid='0' mode='strict' nodeset='0'/>
     <memnode cellid='1' mode='strict' nodeset='1'/>
   </numatune>
@@ -1033,7 +1068,7 @@ If you choose to use a bridged network setup you should have done all the prepar
 </interface>
 ----
 
-For details refer to section 15 https://documentation.suse.com/sles/15-SP7/html/SLES-all/cha-kvm-inst.html[SUSE Virtualization Guide].
+For details refer to the chapter "Guest Installation" of the https://documentation.suse.com/sles/15-SP7/html/SLES-all/cha-kvm-inst.html[SUSE Virtualization Guide].
 
 ==== Virtual functions (SR-IOV based networking)
 
@@ -1097,12 +1132,12 @@ The configuration depends on the type of storage used for the SAP HANA Database.
 
 In any case, the storage for SAP HANA must be able to fulfill the storage requirements for SAP HANA from within the VM. 
 The SAP HANA Hardware and Cloud Measurement Tools (HCMT) can be used to assess if the storage meets the requirements. 
-For details on HCMT, refer to {launchpadnotes}2493172[SAP Note 2493172 - "SAP HANA Cloud and Hardware Measurement Tools"].
+For details on HCMT, refer to {launchPadNotes}2493172[SAP Note 2493172 - "SAP HANA Hardware and Cloud Measurement Tools"].
 
 ===== Network attached storage 
 
 Follow the SAP HANA-specific best practices of the storage system vendor. 
-Make sure that the VM has access to one or more dedicated 10 GiB (or better) Ethernet interfaces for the network traffic to the network attached storage.
+Make sure that the VM has access to one or more dedicated 10 Gbit/s (or faster) Ethernet interfaces for the network traffic to the network attached storage.
 
 ===== Fibre Channel storage 
 
@@ -1110,7 +1145,7 @@ Since storage controller passthrough is used (see <<_sec_storage_hypervisor>>), 
 
 The guest VM XML configuration must be based on the underlying storage configuration on the hypervisor (see <<_sec_storage_hypervisor>>).
 
-Since the storage for HANA (`/data`, `/log` and `/shared` volumes) is performance-critical, we recommend to take advantage of an SAN HBA that is passed through to the guest VM.
+Since the storage for HANA (`/data`, `/log` and `/shared` volumes) is performance-critical, we recommend taking advantage of a SAN HBA that is passed through to the guest VM.
 
 
 Note that it is not possible to only use one function of the adapter, and both must always be attached to the guest VM.
@@ -1141,35 +1176,34 @@ More details about how to directly assign PCI devices to a guest VM are describe
 
 ===== Local storage
 
-To achieve the best possible performance, directly attach the block device(s) and/or raid controllers, which will be used as storage for the SAP HANA data files. 
+To achieve the best possible performance, directly attach the block device(s) and/or RAID controllers, which will be used as storage for the SAP HANA data files. 
 If a dedicated RAID controller is available in the system that only manages devices and RAID volumes used in one single VM, the recommendation is to connect it via PCI passthrough. 
-This is described in the section above.
+This is described in the Fibre Channel storage section above.
 If you want to attach single devices (for example NVMe devices), it is important that you attach them to the VM on PCI level. 
 For that you need to identify the device's PCI address, detach it from the host and then attach it to the VM. 
 You should use a script similar to the one below:
 
 ----
-    #!/bin/bash
-    NVME=/sys/block/nvme0n1 # CHANGE THIS!
-    
-    DEV=$(cat $i/device/address | tr ':' '_' | tr '.' '_')
+#!/bin/bash
+NVME=/sys/block/nvme0n1 # CHANGE THIS!
+VMNAME="<Guest VM name>" # CHANGE THIS!
 
-    DOMAIN=$(virsh nodedev-dumpxml pci_${DEV} | grep '<domain>' | awk -F '>' '{print $2}' | awk -F '<' '{print $1}')
-    BUS=$(virsh nodedev-dumpxml pci_${DEV} | grep '<bus>' | awk -F '>' '{print $2}' | awk -F '<' '{print $1}')
-    SLOT=$(virsh nodedev-dumpxml pci_${DEV} | grep '<slot>' | awk -F '>' '{print $2}' | awk -F '<' '{print $1}')
-    FUNCTION=$(virsh nodedev-dumpxml pci_${DEV} | grep '<function>' | awk -F '>' '{print $2}' | awk -F '<' '{print $1}')
+DEV=$(cat ${NVME}/device/address | tr ':' '_' | tr '.' '_')
 
-    TMPFILE=$(mktemp -u)
+DOMAIN=$(virsh nodedev-dumpxml pci_${DEV} | grep '<domain>' | awk -F '>' '{print $2}' | awk -F '<' '{print $1}')
+BUS=$(virsh nodedev-dumpxml pci_${DEV} | grep '<bus>' | awk -F '>' '{print $2}' | awk -F '<' '{print $1}')
+SLOT=$(virsh nodedev-dumpxml pci_${DEV} | grep '<slot>' | awk -F '>' '{print $2}' | awk -F '<' '{print $1}')
+FUNCTION=$(virsh nodedev-dumpxml pci_${DEV} | grep '<function>' | awk -F '>' '{print $2}' | awk -F '<' '{print $1}')
 
-    echo "<hostdev mode='subsystem' type='pci' managed='yes'>" > ${TMPFILE}
-    echo "    <source>" >> ${TMPFILE}
-    echo -n “        “ >> ${TMPFILE}
-    echo $(printf "<address domain='0x%x' bus='0x%x' slot='0x%x' function='0x%x'/>\n" $DOMAIN $BUS $SLOT $FUNCTION) >> ${TMPFILE}
-    echo "    </source>" >> ${TMPFILE}
-    echo "</hostdev>" >> ${TMPFILE}
+TMPFILE=$(mktemp)
 
-    virsh nodedev-detach pci_${DEV}
-    virsh attach-device --domain ${VMNAME} --file ${TMPFILE} --config
+echo "<hostdev mode='subsystem' type='pci' managed='yes'>" > ${TMPFILE}
+echo "    <source>" >> ${TMPFILE}
+printf "        <address domain='0x%x' bus='0x%x' slot='0x%x' function='0x%x'/>\n" $DOMAIN $BUS $SLOT $FUNCTION >> ${TMPFILE}
+echo "    </source>" >> ${TMPFILE}
+echo "</hostdev>" >> ${TMPFILE}
+
+virsh attach-device --domain ${VMNAME} --file ${TMPFILE} --config
 ----
 
 [[_sec_vhostmd_guest]]
@@ -1224,13 +1258,13 @@ Note that this is a requirement for making it possible to load and use the "`cpu
 [[_sec_install_sles_for_sap_inside_the_guest_vm]]
 === Installing SUSE Linux Enterprise Server for SAP applications inside the Guest VM
 
-Refer to the https://documentation.suse.com/sles-sap/15-SP7/[SUSE Guide "`SUSE Linux Enterprise Server for SAP applications 15 SP7].
+Refer to the https://documentation.suse.com/sles-sap/15-SP7/[SUSE Linux Enterprise Server for SAP applications 15 SP7 documentation].
           
 
 [[_sec_guest_operating_system_configuration_for_sap_hana]]
 === Configuring the guest operating system for SAP HANA
 
-Install and configure {sles4sap} {slesProdVersion} and SAP HANA as described in: 
+Install and configure {sles4sap} {slesProdVersion} and SAP HANA as described in:
 
 * {launchPadNotes}1944799[SAP Note 1944799 - "SAP HANA Guidelines for SLES Operating System Installation"]
 * {launchPadNotes}2684254[SAP Note 2684254 - "SAP HANA DB: Recommended OS settings for SLES 15 / SLES for SAP applications 15"]
@@ -1269,12 +1303,11 @@ To persist these configurations, we recommend to put the commands provided below
 
 ===== Disabling `irqbalance` 
 
-The irqbalance service should be disabled because it can cause latency issues when the `/proc/irq/*` files are read.
+The irqbalance service should be disabled because it can cause latency issues when the `+/proc/irq/*+` files are read.
 To disable irqbalance run the following command:
 
 ----
-systemctl disable irqbalance.service
-systemctl stop irqbalance.service
+systemctl disable --now irqbalance.service
 ----
 
 ===== Activating and configuring `saptune`
@@ -1282,11 +1315,13 @@ systemctl stop irqbalance.service
 Activate saptune with the following options:
 
 * Apply the `HANA` solution: `saptune solution apply HANA`
-* Create the file `/etc/saptune/override/2684254` with the following content.
+* Create the file `/etc/saptune/override/2684254` with the following content:
++
 ----
 [cpu]
 force_latency=5
 ----
+
 * Re-apply the recommendations for SAP Note 2684254: `saptune note apply 2684254`
 
 Detailed documentation on `saptune` is available in chapter https://documentation.suse.com/sles-sap/15-SP7/html/SLES-SAP-guide/cha-tune.html[Tuning systems with `saptune`] of the {sles4sap} Guide.
@@ -1294,7 +1329,7 @@ Detailed documentation on `saptune` is available in chapter https://documentatio
 [[_sec_cpuidle_haltpoll]]
 ===== Activating and configuring `haltpoll`
 
-
+The `cpuidle-haltpoll` kernel module lets an idle guest vCPU poll for a short time before it halts, which reduces wake-up latency. It requires the `hint-dedicated` feature (see <<_sec_features>>). Load the module and set its parameters:
 
 ----
 POLL_NS=2400000
@@ -1310,14 +1345,6 @@ You need to set the clock source to `kvm-clock`:
 
 ----
 echo kvm-clock > /sys/devices/system/clocksource/clocksource0/current_clocksource
-----
-
-===== Disabling Kernel Same Page Merging
-
-Kernel Same Page Merging (KSM) needs to be disabled, like on the hypervisor (see <<_sec_no_ksm>>):
-
-----
-echo 2 >/sys/kernel/mm/ksm/run
 ----
 
 ===== Implementing automatic configuration at boot time
@@ -1340,47 +1367,41 @@ modprobe cpuidle-haltpoll
 echo $POLL_NS > /sys/module/haltpoll/parameters/guest_halt_poll_ns
 echo $GROW_START > /sys/module/haltpoll/parameters/guest_halt_poll_grow_start
  
-# Set clocksource to tsc
+# Set clocksource to kvm-clock
 echo kvm-clock > /sys/devices/system/clocksource/clocksource0/current_clocksource
  
-# disable Kernel Samepage Merging
-echo 2 >/sys/kernel/mm/ksm/run
-# 2: disable it, but make sure you also purify everything with fire!
- 
-# fix access to vhostmd device, so that SIDadm can read it
-# see function setup_vhostmd_guest_device() in qacss-schwifty-common
+# fix access to vhostmd device, so that <sid>adm can read it
  
 # the vhostmd device has exactly 256 blocks, try to catch that from /proc/partitions
 VHOSTMD_DEVICE=$(grep "   256 " /proc/partitions | awk '{print $4}' )
 if [ -n "$VHOSTMD_DEVICE" ]; then
   chmod o+r /dev/"$VHOSTMD_DEVICE"
 else
-  echo "Missing vhostmd device, please check you XML file."
+  echo "Missing vhostmd device, please check your XML file."
 fi
 ----
 
-`saptune` automatically applies their settings at boot time and does not need to be included in the script above.
+`saptune` automatically applies its settings at boot time (provided the `saptune` service is enabled, for example with `saptune service takeover`) and does not need to be included in the script above.
 
 [[_sec_guest_operating_system_storage_configuration_for_sap_hana_volumes]]
 === Configuring the guest operating system storage for SAP HANA volumes
 
 * Follow the storage layout recommendations from the appropriate hardware vendors.
-* Only use LVM (Logical Volume Manager) inside the VM for SAP HANA. Nested LVM should not be used.
+* Use LVM (Logical Volume Manager) only inside the VM for SAP HANA volumes. Do not nest LVM, that is, do not create logical volumes on top of logical volumes provided by the hypervisor.
 
 
 [[_sec_performance_considerations]]
 == Performance considerations
 
-The Linux kernel has code to mitigate existing vulnerabilities of the {skylake} and {cascadelake} CPUs. Our testing showed no visible impact of those mitigations with regard to SAP HANA performance, except for the https://www.kernel.org/doc/html/latest/admin-guide/hw-vuln/multihit.html[iTLB Multihit] and the https://www.kernel.org/doc/html/latest/admin-guide/hw-vuln/tsx_async_abort.html[TSX Asynchronous Abort] mitigation. These mitigations can be controlled by the kernel parameter `kvm.nx_huge_pages` (see https://www.suse.com/support/kb/doc/?id=000019411[SUSE support document 7023735]) and `tsx`.
+The Linux kernel has code to mitigate existing vulnerabilities of the {skylake} and {cascadelake} CPUs. SUSE testing showed no visible impact of those mitigations with regard to SAP HANA performance, except for the https://www.kernel.org/doc/html/latest/admin-guide/hw-vuln/multihit.html[iTLB Multihit] and the https://www.kernel.org/doc/html/latest/admin-guide/hw-vuln/tsx_async_abort.html[TSX Asynchronous Abort] mitigation. These mitigations can be controlled by the kernel parameter `kvm.nx_huge_pages` (see https://www.suse.com/support/kb/doc/?id=000019411[SUSE support document 7023735]) and `tsx`.
 
-In general, the setting of parameter `kvm.nx_huge_pages` has an impact on performance. 
+In general, the setting of parameter `kvm.nx_huge_pages` has an impact on performance. The kernel command line recommended in this guide uses `kvm.nx_huge_pages=off`.
 The implications on performance need to be considered as laid out in the Skylake example below.
 
 Performance deviations for virtualization as measured on Intel Skylake (Bare Metal to single VM):
 
 * Setting `kvm.nx_huge_pages=off`
-** The measured performance deviation for OLTP or mixed OLTP/OLAP workload is below 
-10%.
+** The measured performance deviation for OLTP or mixed OLTP/OLAP workload is below 10%.
 ** The measured performance deviation for OLAP workload is below 5%.
 * Setting `kvm.nx_huge_pages=auto`
 ** The measured performance deviation for OLTP or mixed OLTP/OLAP was impacted by 
@@ -1390,7 +1411,7 @@ This overhead leads to an additional transactional throughput loss. However, it 
 ** The measured performance deviation for OLAP workload is below 5%.
 ** During performance analysis with standard workload, most of the test cases stayed within the defined KPI of 10% performance degradation compared to bare metal. 
 However, there are low-level performance tests in the test suite exercising various HANA kernel components that exhibit a performance degradation of more than 10%. 
-This also indicates that certain scenarios may not be suited for SAP HANA on SUSE KVM with kvm.nx_huge_pages = AUTO. 
+This also indicates that certain scenarios may not be suited for SAP HANA on SUSE KVM with `kvm.nx_huge_pages=auto`. 
 This is especially true for workloads that generate high resource utilization, which must be considered when sizing the SAP HANA instance in a SUSE KVM virtual machine. 
 Thorough tests of configurations for all workload conditions are highly recommended.
 
@@ -1401,7 +1422,7 @@ Thorough tests of configurations for all workload conditions are highly recommen
 
 For a full explanation of administration commands, refer to official SUSE Virtualization documentation such as:
 
-* https://documentation.suse.com/sles/15-SP7/html/SLES-all/cha-libvirt-managing.html[Section 11 "Basic VM Guest Management"] and others in the https://documentation.suse.com/sles/15-SP7/html/SLES-all/book-virtualization.html[SUSE Virtualization Guide for SUSE Linux Enterprise Server 15]
+* https://documentation.suse.com/sles/15-SP7/html/SLES-all/cha-libvirt-managing.html["Basic VM Guest Management"] and others in the https://documentation.suse.com/sles/15-SP7/html/SLES-all/book-virtualization.html[SUSE Virtualization Guide for SUSE Linux Enterprise Server 15]
 * https://documentation.suse.com/sles/15-SP7/html/SLES-all/article-virtualization-best-practices.html[SUSE Virtualization Best Practices for SUSE Linux Enterprise Server 15]
 
 
@@ -1417,7 +1438,7 @@ cat /proc/cmdline
 Check the huge page status (this command can also be used to monitor the progress of huge page allocation during VM start):
 
 ----
-cat /proc/meminfo | grep Huge
+grep Huge /proc/meminfo
 ----
 
 List all VM guest domains configured on the hypervisor:
@@ -1426,7 +1447,7 @@ List all VM guest domains configured on the hypervisor:
 virsh list --all
 ----
 
-Start a VM (and keep in mind that VM start times can take some minutes on larger RAM systems, check the progress with `/proc/meminfo | grep Huge`):
+Start a VM (and keep in mind that VM start times can take some minutes on larger RAM systems, check the progress with `grep Huge /proc/meminfo`):
 
 ----
 virsh start <VM/Guest Domain name>
@@ -1453,7 +1474,7 @@ This is the location of VM log files:
 [[_sec_useful_commands_inside_the_vm_guest]]
 === Useful commands inside the VM guest
 
-Checking L3 cache has been enabled in the guest:
+Verify that the L3 cache is visible in the guest:
 
 ----
 lscpu | grep L3
@@ -1481,21 +1502,21 @@ The XML file below is only an *example* showing the key configurations to assist
 The actual XML configuration must be based on your respective hardware configuration and VM requirements.
 ====
 
-Points of interest in this example (refer to the detailed sections of this *SUSE Best Practices for SAP HANA on KVM* [{sles4sap} {slesProdVersion}] guide for a full explanation):
+Points of interest in this example (refer to the detailed sections of this *SUSE Best Practices for SAP HANA on KVM* ({sles4sap} {slesProdVersion}) guide for a full explanation):
 
 * Memory
-** The hypervisor has 4 TiB RAM (or 4096 GiB), of which 3698 GiB have been allocated as 1 GB huge pages and therefore 3698 GiB is the max VM size in this case
+** The hypervisor has 4 TiB RAM (or 4096 GiB), of which 3698 GiB have been allocated as 1 GiB huge pages and therefore 3698 GiB is the max VM size in this case
 ** 3698 GiB = 3877634048 KiB
 ** In the `numa` section memory is split evenly over the 2 NUMA nodes (CPU sockets)
 * CPU pinning
 ** Note the alternating CPU pinning on the hypervisor, see <<_sec_vcpu_and_vnuma_topology>> for details
 ** Note the topology of the guest VM mirrors the one of the hypervisor (2x56 CPU cores)
-* `qemu:commandline` elements to describe CPU attributes, for details see <<_sec_global_vcpu_configuration>>
+* CPU mode `host-passthrough` and the required CPU features, for details see <<_sec_global_vcpu_configuration>>
 
 [[_sec_example_guest_vm_xml_2ssprfull]]
-==== Single VM XML example 2-socket 4TB memory 
+==== Single VM XML example 2-socket 4 TiB memory 
 
-The following VM definition is an example for a VM configured to consume a 2-socket server with 4 TiB of main memory. It is taken from one of our machines that we use for development and testing.
+The following VM definition is an example for a VM configured to consume a 2-socket server with 4 TiB of main memory. It is taken from a SUSE development and test system.
 Note that this file is abridged for clarity; the cut is denoted by a `[...]` mark. 
 
 ----
@@ -1562,6 +1583,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
   <cpu mode='host-passthrough' check='none' migratable='on'>
     <topology sockets='2' dies='1' cores='56' threads='2'/>
     <feature policy='require' name='rdtscp'/>
+    <feature policy='require' name='invtsc'/>
     <feature policy='require' name='x2apic'/>
     <numa>
       <cell id='0' cpus='0-111' memory='1938817024' unit='KiB'>
@@ -1631,101 +1653,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
     <controller type='pci' index='0' model='pcie-root'>
       <alias name='pcie.0'/>
     </controller>
-    <controller type='pci' index='1' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='1' port='0x10'/>
-      <alias name='pci.1'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x0' multifunction='on'/>
-    </controller>
-    <controller type='pci' index='2' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='2' port='0x11'/>
-      <alias name='pci.2'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x1'/>
-    </controller>
-    <controller type='pci' index='3' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='3' port='0x12'/>
-      <alias name='pci.3'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x2'/>
-    </controller>
-    <controller type='pci' index='4' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='4' port='0x13'/>
-      <alias name='pci.4'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x3'/>
-    </controller>
-    <controller type='pci' index='5' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='5' port='0x14'/>
-      <alias name='pci.5'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x4'/>
-    </controller>
-    <controller type='pci' index='6' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='6' port='0x15'/>
-      <alias name='pci.6'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x5'/>
-    </controller>
-    <controller type='pci' index='7' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='7' port='0x16'/>
-      <alias name='pci.7'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x6'/>
-    </controller>
-    <controller type='pci' index='8' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='8' port='0x17'/>
-      <alias name='pci.8'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x7'/>
-    </controller>
-    <controller type='pci' index='9' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='9' port='0x18'/>
-      <alias name='pci.9'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x0' multifunction='on'/>
-    </controller>
-    <controller type='pci' index='10' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='10' port='0x19'/>
-      <alias name='pci.10'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x1'/>
-    </controller>
-    <controller type='pci' index='11' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='11' port='0x1a'/>
-      <alias name='pci.11'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x2'/>
-    </controller>
-    <controller type='pci' index='12' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='12' port='0x1b'/>
-      <alias name='pci.12'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x3'/>
-    </controller>
-    <controller type='pci' index='13' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='13' port='0x1c'/>
-      <alias name='pci.13'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x4'/>
-    </controller>
-    <controller type='pci' index='14' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='14' port='0x1d'/>
-      <alias name='pci.14'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x5'/>
-    </controller>
-    <controller type='pci' index='15' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='15' port='0x1e'/>
-      <alias name='pci.15'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x6'/>
-    </controller>
-    <controller type='pci' index='16' model='pcie-to-pci-bridge'>
-      <model name='pcie-pci-bridge'/>
-      <alias name='pci.16'/>
-      <address type='pci' domain='0x0000' bus='0x08' slot='0x00' function='0x0'/>
-    </controller>
+    [...]
     <controller type='sata' index='0'>
       <alias name='ide'/>
       <address type='pci' domain='0x0000' bus='0x00' slot='0x1f' function='0x2'/>
@@ -1779,8 +1707,8 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
     <input type='keyboard' bus='ps2'>
       <alias name='input2'/>
     </input>
-    <graphics type='vnc' port='5973' autoport='no' listen='0.0.0.0' keymap='de'>
-      <listen type='address' address='0.0.0.0'/>
+    <graphics type='vnc' port='5973' autoport='no' listen='127.0.0.1' keymap='de'>
+      <listen type='address' address='127.0.0.1'/>
     </graphics>
     <audio id='1' type='none'/>
     <video>
@@ -1788,10 +1716,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
       <alias name='video0'/>
       <address type='pci' domain='0x0000' bus='0x00' slot='0x01' function='0x0'/>
     </video>
-    <memballoon model='virtio'>
-      <alias name='balloon0'/>
-      <address type='pci' domain='0x0000' bus='0x06' slot='0x00' function='0x0'/>
-    </memballoon>
+    <memballoon model='none'/>
     <rng model='virtio'>
       <backend model='random'>/dev/urandom</backend>
       <alias name='rng0'/>
@@ -1802,9 +1727,9 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
 ----
 
 [[_sec_example_guest_vm_xml_4ssprfull]]
-==== Single VM XML example 4-socket 8TB memory 
+==== Single VM XML example 4-socket 8 TiB memory 
 
-The following VM definition is an example for a VM configured to consume a 4-socket server with 8 TiB of main memory. It is taken from one of our machines that we use for development and testing.
+The following VM definition is an example for a VM configured to consume a 4-socket server with 8 TiB of main memory. It is taken from a SUSE development and test system.
 Note that this file is abridged for clarity; the cut is denoted by a `[...]` mark. 
 
 ----
@@ -1874,6 +1799,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
   <cpu mode='host-passthrough' check='none' migratable='on'>
     <topology sockets='4' dies='1' cores='60' threads='2'/>
     <feature policy='require' name='rdtscp'/>
+    <feature policy='require' name='invtsc'/>
     <feature policy='require' name='x2apic'/>
     <numa>
       <cell id='0' cpus='0-119' memory='1902116864' unit='KiB'>
@@ -1926,7 +1852,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
     <emulator>/usr/bin/qemu-system-x86_64</emulator>
     <disk type='file' device='disk'>
       <driver name='qemu' type='qcow2' discard='unmap'/>
-      <source file='/var/lib/libvirt/images/fujitsu-vm90.root.img' index='3'/>
+      <source file='/var/lib/libvirt/images/vm90.root.img' index='3'/>
       <backingStore/>
       <target dev='vda' bus='virtio'/>
       <alias name='virtio-disk0'/>
@@ -1956,102 +1882,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
     <controller type='pci' index='0' model='pcie-root'>
       <alias name='pcie.0'/>
     </controller>
-    <controller type='pci' index='1' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='1' port='0x10'/>
-      <alias name='pci.1'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x0' multifunction='on'/>
-    </controller>
-    <controller type='pci' index='2' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='2' port='0x11'/>
-      <alias name='pci.2'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x1'/>
-    </controller>
-    <controller type='pci' index='3' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='3' port='0x12'/>
-      <alias name='pci.3'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x2'/>
-    </controller>
-    <controller type='pci' index='4' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='4' port='0x13'/>
-      <alias name='pci.4'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x3'/>
-    </controller>
-    <controller type='pci' index='5' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='5' port='0x14'/>
-      <alias name='pci.5'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x4'/>
-    </controller>
-    <controller type='pci' index='6' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='6' port='0x15'/>
-      <alias name='pci.6'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x5'/>
-    </controller>
-    <controller type='pci' index='7' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='7' port='0x16'/>
-      <alias name='pci.7'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x6'/>
-    </controller>
-    <controller type='pci' index='8' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='8' port='0x17'/>
-      <alias name='pci.8'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x7'/>
-    </controller>
-    <controller type='pci' index='9' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='9' port='0x18'/>
-      <alias name='pci.9'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x0' multifunction='on'/>
-    </controller>
-    <controller type='pci' index='10' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='10' port='0x19'/>
-      <alias name='pci.10'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x1'/>
-    </controller>
-    <controller type='pci' index='11' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='11' port='0x1a'/>
-      <alias name='pci.11'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x2'/>
-    </controller>
-    <controller type='pci' index='12' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='12' port='0x1b'/>
-      <alias name='pci.12'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x3'/>
-    </controller>
-    <controller type='pci' index='13' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='13' port='0x1c'/>
-      <alias name='pci.13'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x4'/>
-    </controller>
-    <controller type='pci' index='14' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='14' port='0x1d'/>
-      <alias name='pci.14'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x5'/>
-    </controller>
-    <controller type='pci' index='15' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='15' port='0x1e'/>
-      <alias name='pci.15'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x6'/>
-    </controller>
-    <controller type='pci' index='16' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='16' port='0x1f'/>
-      <alias name='pci.16'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x7'/>
-    </controller>
+    [...]
     <controller type='sata' index='0'>
       <alias name='ide'/>
       <address type='pci' domain='0x0000' bus='0x00' slot='0x1f' function='0x2'/>
@@ -2083,7 +1914,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
       <alias name='console1'/>
     </console>
     <channel type='unix'>
-      <source mode='bind' path='/var/lib/libvirt/qemu/channel/target/domain-2-fujitsu-vm90/org.qemu.guest_agent.0'/>
+      <source mode='bind' path='/var/lib/libvirt/qemu/channel/target/domain-2-vm90/org.qemu.guest_agent.0'/>
       <target type='virtio' name='org.qemu.guest_agent.0'/>
       <alias name='channel0'/>
       <address type='virtio-serial' controller='0' bus='0' port='1'/>
@@ -2098,8 +1929,8 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
     <input type='keyboard' bus='ps2'>
       <alias name='input2'/>
     </input>
-    <graphics type='vnc' port='5935' autoport='no' listen='0.0.0.0' keymap='de'>
-      <listen type='address' address='0.0.0.0'/>
+    <graphics type='vnc' port='5935' autoport='no' listen='127.0.0.1' keymap='de'>
+      <listen type='address' address='127.0.0.1'/>
     </graphics>
     <audio id='1' type='none'/>
     <video>
@@ -2107,10 +1938,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
       <alias name='video0'/>
       <address type='pci' domain='0x0000' bus='0x00' slot='0x01' function='0x0'/>
     </video>
-    <memballoon model='virtio'>
-      <alias name='balloon0'/>
-      <address type='pci' domain='0x0000' bus='0x06' slot='0x00' function='0x0'/>
-    </memballoon>
+    <memballoon model='none'/>
     <rng model='virtio'>
       <backend model='random'>/dev/urandom</backend>
       <alias name='rng0'/>
@@ -2125,9 +1953,9 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
 ----
 
 [[_sec_example_guest_vm_xml_4ssprmulti]]
-==== Multi VM XML example 1-socket 2TB memory 
+==== Multi VM XML example 1-socket 2 TiB memory 
 
-The following VM definition is an example for a VM configured to consume one socket (and 2 TB of memory) of a 4-socket server with 8 TiB of main memory. It is taken from one of our machines that we use for development and testing.
+The following VM definition is an example for a VM configured to consume one socket (and 2 TiB of memory) of a 4-socket server with 8 TiB of main memory. It is taken from a SUSE development and test system.
 Note that this file is abridged for clarity; the cut is denoted by a `[...]` mark. 
 
 ----
@@ -2193,6 +2021,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
   <cpu mode='host-passthrough' check='none' migratable='on'>
     <topology sockets='1' dies='1' cores='60' threads='2'/>
     <feature policy='require' name='rdtscp'/>
+    <feature policy='require' name='invtsc'/>
     <feature policy='require' name='x2apic'/>
     <numa>
       <cell id='0' cpus='0-119' memory='1902116864' unit='KiB'>
@@ -2218,7 +2047,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
     <emulator>/usr/bin/qemu-system-x86_64</emulator>
     <disk type='file' device='disk'>
       <driver name='qemu' type='qcow2' discard='unmap'/>
-      <source file='/var/lib/libvirt/images/fujitsu-vm90.root.img' index='3'/>
+      <source file='/var/lib/libvirt/images/vm90.root.img' index='3'/>
       <backingStore/>
       <target dev='vda' bus='virtio'/>
       <alias name='virtio-disk0'/>
@@ -2247,90 +2076,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
     <controller type='pci' index='0' model='pcie-root'>
       <alias name='pcie.0'/>
     </controller>
-    <controller type='pci' index='1' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='1' port='0x10'/>
-      <alias name='pci.1'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x0' multifunction='on'/>
-    </controller>
-    <controller type='pci' index='2' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='2' port='0x11'/>
-      <alias name='pci.2'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x1'/>
-    </controller>
-    <controller type='pci' index='3' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='3' port='0x12'/>
-      <alias name='pci.3'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x2'/>
-    </controller>
-    <controller type='pci' index='4' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='4' port='0x13'/>
-      <alias name='pci.4'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x3'/>
-    </controller>
-    <controller type='pci' index='5' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='5' port='0x14'/>
-      <alias name='pci.5'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x4'/>
-    </controller>
-    <controller type='pci' index='6' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='6' port='0x15'/>
-      <alias name='pci.6'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x5'/>
-    </controller>
-    <controller type='pci' index='7' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='7' port='0x16'/>
-      <alias name='pci.7'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x6'/>
-    </controller>
-    <controller type='pci' index='8' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='8' port='0x17'/>
-      <alias name='pci.8'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x7'/>
-    </controller>
-    <controller type='pci' index='9' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='9' port='0x18'/>
-      <alias name='pci.9'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x0' multifunction='on'/>
-    </controller>
-    <controller type='pci' index='10' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='10' port='0x19'/>
-      <alias name='pci.10'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x1'/>
-    </controller>
-    <controller type='pci' index='11' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='11' port='0x1a'/>
-      <alias name='pci.11'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x2'/>
-    </controller>
-    <controller type='pci' index='12' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='12' port='0x1b'/>
-      <alias name='pci.12'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x3'/>
-    </controller>
-    <controller type='pci' index='13' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='13' port='0x1c'/>
-      <alias name='pci.13'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x4'/>
-    </controller>
-    <controller type='pci' index='14' model='pcie-root-port'>
-      <model name='pcie-root-port'/>
-      <target chassis='14' port='0x1d'/>
-      <alias name='pci.14'/>
-      <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x5'/>
-    </controller>
+    [...]
     <controller type='sata' index='0'>
       <alias name='ide'/>
       <address type='pci' domain='0x0000' bus='0x00' slot='0x1f' function='0x2'/>
@@ -2365,7 +2111,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
       <alias name='console1'/>
     </console>
     <channel type='unix'>
-      <source mode='bind' path='/var/lib/libvirt/qemu/channel/target/domain-4-fujitsu-vm90/org.qemu.guest_agent.0'/>
+      <source mode='bind' path='/var/lib/libvirt/qemu/channel/target/domain-4-vm90/org.qemu.guest_agent.0'/>
       <target type='virtio' name='org.qemu.guest_agent.0' state='disconnected'/>
       <alias name='channel0'/>
       <address type='virtio-serial' controller='0' bus='0' port='1'/>
@@ -2380,8 +2126,8 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
     <input type='keyboard' bus='ps2'>
       <alias name='input2'/>
     </input>
-    <graphics type='vnc' port='5988' autoport='no' listen='0.0.0.0' keymap='de'>
-      <listen type='address' address='0.0.0.0'/>
+    <graphics type='vnc' port='5988' autoport='no' listen='127.0.0.1' keymap='de'>
+      <listen type='address' address='127.0.0.1'/>
     </graphics>
     <audio id='1' type='none'/>
     <video>
@@ -2389,10 +2135,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
       <alias name='video0'/>
       <address type='pci' domain='0x0000' bus='0x00' slot='0x01' function='0x0'/>
     </video>
-    <memballoon model='virtio'>
-      <alias name='balloon0'/>
-      <address type='pci' domain='0x0000' bus='0x06' slot='0x00' function='0x0'/>
-    </memballoon>
+    <memballoon model='none'/>
     <rng model='virtio'>
       <backend model='random'>/dev/urandom</backend>
       <alias name='rng0'/>
@@ -2408,7 +2151,7 @@ Note that this file is abridged for clarity; the cut is denoted by a `[...]` mar
 === Resources
 
 * https://documentation.suse.com/sbp-supported.html[SUSE Best Practices]
-* https://documentation.suse.com/sles/15-SP7/html/SLES-all/article-virtualization-best-practices.html[SUSE Virtualization Guide for SUSE Linux Enterprise Server 15 SP7]
+* https://documentation.suse.com/sles/15-SP7/html/SLES-all/article-virtualization-best-practices.html[SUSE Virtualization Best Practices for SUSE Linux Enterprise Server 15 SP7]
 * {launchPadNotes}3741904[SAP Note 3741904 - "SAP HANA on SUSE KVM Virtualization with SLES 15 SP7"]
 * {launchPadNotes}2284516[SAP Note 2284516 - "SAP HANA virtualized on SUSE Linux Enterprise Hypervisors"]
 * {launchPadNotes}1944799[SAP Note 1944799 - "SAP HANA Guidelines for SLES Operating System Installation"]
@@ -2424,7 +2167,7 @@ Several feedback channels are available:
 Bugs and Enhancement Requests::
 For services and support options available for your product, refer to http://www.suse.com/support/.
 
-To report bugs for a product component, go to https://scc.suse.com/support/ requests, log in, and select Submit New SR (Service Request).
+To report bugs for a product component, go to https://scc.suse.com/support/requests, log in, and select Submit New SR (Service Request).
 
 Report Documentation Bug::
 To report errors or suggest enhancements for a certain document, use the mailto:Report Documentation Bug[] icon at the right side of each section in the online documentation.
